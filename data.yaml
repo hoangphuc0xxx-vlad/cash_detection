@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 9
+names: ['100k', '10k', '1k', '200k', '20k', '2k', '500k', '50k', '5k']
+
+roboflow:
+  workspace: bao-vu
+  project: vietnamese-banknote
+  version: 1
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/bao-vu/vietnamese-banknote/dataset/1
