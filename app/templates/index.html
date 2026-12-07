@@ -111,8 +111,9 @@
           </div>
           <p id="webcam-status" role="status" aria-live="polite" class="mt-2 text-xs text-emerald-400">Đang mở camera...</p>
           <div class="flex justify-end gap-2 mt-2">
-            <button id="live-toggle-btn" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-100 font-bold text-xs">Tạm dừng</button>
-            <button id="snap-btn" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs">Chụp ảnh</button>
+            <button id="retry-webcam-btn" class="hidden px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs">Thử lại</button>
+            <button id="live-toggle-btn" disabled class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-100 font-bold text-xs disabled:opacity-40">Tạm dừng</button>
+            <button id="snap-btn" disabled class="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs disabled:opacity-40">Chụp ảnh</button>
             <button id="close-webcam-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs">Đóng</button>
           </div>
         </div>
@@ -267,6 +268,7 @@
     const webcamVideo = document.getElementById('webcam-video');
     const webcamOverlay = document.getElementById('webcam-overlay');
     const webcamStatus = document.getElementById('webcam-status');
+    const retryWebcamBtn = document.getElementById('retry-webcam-btn');
     const liveToggleBtn = document.getElementById('live-toggle-btn');
     const snapBtn = document.getElementById('snap-btn');
     const closeWebcamBtn = document.getElementById('close-webcam-btn');
@@ -323,37 +325,62 @@
     }
 
     // Webcam handlers
-    webcamBtn.addEventListener('click', async () => {
-      const cameraAttempt = ++cameraGeneration;
-      webcamContainer.classList.toggle('hidden');
-      if (!webcamContainer.classList.contains('hidden')) {
-        try {
-          if (!navigator.mediaDevices?.getUserMedia) throw new Error('Trình duyệt không hỗ trợ camera tại địa chỉ này.');
-          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-          if (cameraAttempt !== cameraGeneration) {
-            stream.getTracks().forEach(track => track.stop());
-            return;
-          }
-          webcamStream = stream;
-          webcamVideo.srcObject = webcamStream;
-          await webcamVideo.play();
-          if (cameraAttempt !== cameraGeneration) return;
-          webcamStream.getVideoTracks()[0]?.addEventListener('ended', stopWebcam, { once: true });
-          selectedFile = null;
-          resultImage.classList.add('hidden');
-          placeholderView.classList.remove('hidden');
-          previewHint.textContent = 'Camera đang nhận diện trực tiếp ở bên trái';
-          startLiveDetection();
-        } catch (err) {
-          if (cameraAttempt !== cameraGeneration) return;
-          stopWebcam();
-          webcamContainer.classList.add('hidden');
-          alert('Không thể mở camera: ' + err.message);
-        }
+    webcamBtn.addEventListener('click', () => {
+      if (webcamContainer.classList.contains('hidden')) {
+        webcamContainer.classList.remove('hidden');
+        openWebcam();
       } else {
         stopWebcam();
+        webcamContainer.classList.add('hidden');
       }
     });
+
+    retryWebcamBtn.addEventListener('click', openWebcam);
+
+    async function openWebcam() {
+      const cameraAttempt = ++cameraGeneration;
+      retryWebcamBtn.classList.add('hidden');
+      liveToggleBtn.disabled = true;
+      snapBtn.disabled = true;
+      webcamStatus.classList.remove('text-red-400');
+      webcamStatus.classList.add('text-emerald-400');
+      webcamStatus.textContent = 'Đang mở camera...';
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Trình duyệt không hỗ trợ camera tại địa chỉ này.');
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        if (cameraAttempt !== cameraGeneration) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        webcamStream = stream;
+        webcamVideo.srcObject = webcamStream;
+        await webcamVideo.play();
+        if (cameraAttempt !== cameraGeneration) return;
+        webcamStream.getVideoTracks()[0]?.addEventListener('ended', stopWebcam, { once: true });
+        selectedFile = null;
+        resultImage.classList.add('hidden');
+        placeholderView.classList.remove('hidden');
+        previewHint.textContent = 'Camera đang nhận diện trực tiếp ở bên trái';
+        liveToggleBtn.disabled = false;
+        snapBtn.disabled = false;
+        startLiveDetection();
+      } catch (err) {
+        if (cameraAttempt !== cameraGeneration) return;
+        stopWebcam();
+        const busy = err.name === 'NotReadableError' || /device in use/i.test(err.message);
+        const message = busy
+          ? 'Camera đang được tab hoặc ứng dụng khác sử dụng. Đóng nơi đang dùng camera rồi bấm Thử lại.'
+          : err.name === 'NotAllowedError'
+            ? 'Trình duyệt chưa được cấp quyền camera. Bật quyền camera cho trang này rồi bấm Thử lại.'
+            : err.name === 'NotFoundError'
+              ? 'Không tìm thấy camera. Kiểm tra kết nối camera rồi bấm Thử lại.'
+              : `Không thể mở camera: ${err.message}`;
+        webcamStatus.textContent = message;
+        webcamStatus.classList.remove('text-emerald-400');
+        webcamStatus.classList.add('text-red-400');
+        retryWebcamBtn.classList.remove('hidden');
+      }
+    }
 
     closeWebcamBtn.addEventListener('click', () => {
       stopWebcam();
@@ -365,6 +392,9 @@
     function stopWebcam() {
       cameraGeneration += 1;
       pauseLiveDetection();
+      retryWebcamBtn.classList.add('hidden');
+      liveToggleBtn.disabled = true;
+      snapBtn.disabled = true;
       if (webcamStream) {
         webcamStream.getTracks().forEach(track => track.stop());
         webcamStream = null;
